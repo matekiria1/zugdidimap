@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ზუგდიდი: ვებ რუკა</title>
+<meta name="description" content="ზუგდიდის ვებ რუკა: სკოლები, გზა და ნაკვეთები">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/leaflet.css">
+<link rel="stylesheet" href="css/fontawesome-all.min.css">
+<link rel="stylesheet" href="custom_code/custom.css">
+</head>
+<body>
+<div id="map"></div>
+<section id="panel" aria-label="რუკის ფენები">
+  <header>
+    <div><h1>ზუგდიდი</h1><p>სკოლები, გზა და ნაკვეთები</p></div>
+    <button id="fold" type="button" aria-expanded="true" aria-controls="body">დახურვა</button>
+  </header>
+  <div id="body">
+    <label class="row"><span class="sym"><span class="pin"><i class="fas fa-graduation-cap"></i></span></span>სკოლები<span class="n" id="n-skola"></span><input type="checkbox" data-layer="skola" checked></label>
+    <label class="row"><span class="sym sym-road"></span>გზა<span class="n" id="n-gza"></span><input type="checkbox" data-layer="gza" checked></label>
+    <label class="row"><span class="sym sym-plot"></span>ნაკვეთები<span class="n" id="n-nakveti"></span><input type="checkbox" data-layer="nakveti" checked></label>
+    <fieldset><legend>ფონი</legend>
+      <div class="bases">
+        <button type="button" data-base="sat" aria-pressed="true">სატელიტი</button>
+        <button type="button" data-base="light" aria-pressed="false">ღია</button>
+        <button type="button" data-base="dark" aria-pressed="false">მუქი</button>
+      </div>
+    </fieldset>
+    <button id="home" type="button">მთლიანი რუკის ჩვენება</button>
+  </div>
+</section>
+<script src="js/leaflet.js"></script>
+<script src="js/leaflet-hash.js"></script>
+<script src="data/gza_1.js"></script>
+<script src="data/skola_2.js"></script>
+<script src="data/nakveti_3.js"></script>
+<script>
+var map = L.map('map', {zoomControl: false, minZoom: 3, maxZoom: 21});
+L.control.zoom({position: 'bottomright', zoomInTitle: 'მიახლოება', zoomOutTitle: 'დაშორება'}).addTo(map);
+map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web">qgis2web</a> &middot; <a href="https://leafletjs.com">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+
+// ფონის რუკები
+var carto = {subdomains: 'abcd', maxNativeZoom: 20, maxZoom: 21, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'};
+var bases = {
+  sat: L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {maxNativeZoom: 20, maxZoom: 21, attribution: '&copy; Google'}),
+  light: L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', carto),
+  dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', carto)
+};
+var base = bases.sat.addTo(map);
+
+function num(v) { return Math.round(v).toLocaleString('ka-GE'); }
+function area(ring) {               // ფართობი, კვ.მ
+  var k = 111320, c = Math.cos(ring[0][1] * Math.PI / 180), s = 0;
+  for (var i = 0; i < ring.length - 1; i++) {
+    var a = ring[i], b = ring[i + 1], o = ring[0];
+    s += (a[0]-o[0]) * (b[1]-o[1]) - (b[0]-o[0]) * (a[1]-o[1]);
+  }
+  return Math.abs(s / 2) * k * c * k;
+}
+function length(line) {             // სიგრძე, მ
+  var s = 0;
+  for (var i = 1; i < line.length; i++) s += map.distance([line[i-1][1], line[i-1][0]], [line[i][1], line[i][0]]);
+  return s;
+}
+
+// ფენები QGIS-დან
+var casing = L.geoJSON(json_gza_1, {interactive: false, style: {color: '#fff', weight: 9, opacity: .9}});
+var road = L.geoJSON(json_gza_1, {
+  style: {color: '#d92020', weight: 5},
+  onEachFeature: function (f, l) {
+    var m = f.geometry.coordinates.reduce(function (s, x) { return s + length(x); }, 0);
+    l.bindPopup('<b>გზა</b>სიგრძე: ' + num(m) + ' მ');
+  }
+});
+var plotNo = 0, plotStyle = {color: '#e77148', weight: 3, fillColor: '#e77148', fillOpacity: .45};
+var plots = L.geoJSON(json_nakveti_3, {
+  style: plotStyle,
+  onEachFeature: function (f, l) {
+    var m = f.geometry.coordinates.reduce(function (s, p) { return s + area(p[0]); }, 0);
+    l.bindPopup('<b>ნაკვეთი ' + (++plotNo) + '</b>ფართობი: ' + num(m) + ' მ²');
+    l.on({mouseover: function () { l.setStyle({fillOpacity: .75}); }, mouseout: function () { l.setStyle(plotStyle); }});
+  }
+});
+var schoolNo = 0;
+var schools = L.geoJSON(json_skola_2, {
+  pointToLayer: function (f, ll) {
+    var name = 'სკოლა ' + (++schoolNo);
+    return L.marker(ll, {title: name, alt: name, icon: L.divIcon({className: '', html: '<span class="pin"><i class="fas fa-graduation-cap"></i></span>', iconSize: [28, 28], popupAnchor: [0, -12]})}).bindPopup('<b>' + name + '</b>');
+  }
+});
+var layers = {nakveti: plots, gza: L.featureGroup([casing, road]), skola: schools};
+Object.keys(layers).forEach(function (k) { layers[k].addTo(map); });
+document.getElementById('n-skola').textContent = json_skola_2.features.length;
+document.getElementById('n-gza').textContent = json_gza_1.features.length;
+document.getElementById('n-nakveti').textContent = json_nakveti_3.features.length;
+
+// ნაგულისხმევი ხედი: ყველა ობიექტი
+var small = window.matchMedia('(max-width:640px)');
+var all = L.featureGroup([plots, road, schools]).getBounds();
+function home() {
+  map.fitBounds(all, small.matches ? {paddingTopLeft: [24, 100], paddingBottomRight: [24, 40]} : {paddingTopLeft: [340, 40], paddingBottomRight: [40, 40]});
+}
+home();
+new L.Hash(map);
+
+// მართვა
+document.querySelectorAll('[data-layer]').forEach(function (c) {
+  c.checked = true;
+  c.onchange = function () { layers[c.dataset.layer][c.checked ? 'addTo' : 'removeFrom'](map); };
+});
+document.querySelectorAll('[data-base]').forEach(function (b) {
+  b.onclick = function () {
+    map.removeLayer(base); base = bases[b.dataset.base].addTo(map);
+    document.querySelectorAll('[data-base]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
+  };
+});
+document.getElementById('home').onclick = home;
+var panel = document.getElementById('panel'), fold = document.getElementById('fold');
+function setFold(closed) {
+  panel.classList.toggle('closed', closed);
+  fold.textContent = closed ? 'ფენები' : 'დახურვა';
+  fold.setAttribute('aria-expanded', !closed);
+}
+fold.onclick = function () { setFold(!panel.classList.contains('closed')); };
+setFold(small.matches);
+</script>
+<script src="custom_code/custom.js"></script>
+</body>
+</html>
